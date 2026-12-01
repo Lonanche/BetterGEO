@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterGEO
 // @namespace    BetterGEO
-// @version      0.3.0
+// @version      0.3.1
 // @description  Toggleable GeoGuessr improvements: old duel summaries, map result links, hidden recent duels, profile restrictions, country ranked stats, random maps, and tournaments.
 // @author       trausi
 // @homepageURL  https://github.com/lonanche/BetterGEO
@@ -968,13 +968,8 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     historyItem
   );
   var historyNick = spec("game history nick", ["root", "identity", "nick"], historyItem);
-  var avatar = spec("avatar", [
-    "titleAvatar",
-    "titleAvatarImage",
-    "titleAvatarBorder",
-    "titleAvatarBorderImage",
-    "image"
-  ]);
+  var avatar = spec("avatar", ["avatar", "bordered"]);
+  var avatarFrame = spec("avatar frame", ["frame", "backdrop", "frameImage"]);
   var select = spec("select", [
     "dropdown",
     "select",
@@ -2259,26 +2254,29 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     return column;
   }
   function avatar2(player, styles) {
-    const c = styles.module(avatar);
-    const cell = node("div", styles.module(historyItem).cls("avatarCell"), "avatar-cell");
-    const title = node("div", c.cls("titleAvatar"), "avatar");
-    const img = node("div", c.cls("titleAvatarImage"), "avatar-image");
+    const wrap = styles.module(avatar), frame = styles.module(avatarFrame);
+    const cell = node(
+      "div",
+      `${wrap.cls("avatar", "bordered")} ${styles.module(historyItem).cls("avatarCell")}`.trim(),
+      "avatar-cell"
+    );
+    const inner = node("div", frame.cls("frame"), "avatar");
+    const backdrop = node("span", frame.cls("backdrop"), "avatar-image");
     if (player.pin?.url) {
-      const portrait = image(
-        `/images/resize:fit:96:0/gravity:ce/plain/${player.pin.url}`,
-        c.cls("image")
-      );
+      const portrait = image(`/images/resize:fit:96:0/gravity:ce/plain/${player.pin.url}`, "");
       portrait.loading = "eager";
       portrait.decoding = "async";
-      img.append(portrait);
+      backdrop.append(portrait);
     }
-    const border = image(
+    const border = node("span", frame.cls("frameImage"), "avatar-border");
+    const borderImg = image(
       `/static/avatars/tiers/low-quality/tier-${Number.isFinite(player.tier) ? player.tier : 100}.webp`,
-      `${c.cls("titleAvatarBorder", "titleAvatarBorderImage")} bgh-avatar-border`.trim()
+      ""
     );
-    border.decoding = "async";
-    title.append(img, border);
-    cell.append(title);
+    borderImg.decoding = "async";
+    border.append(borderImg);
+    inner.append(backdrop, border);
+    cell.append(inner);
     return cell;
   }
   function image(src, className, width, height) {
@@ -2780,6 +2778,11 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+.bettergeo-history-fallback .bgh-avatar-border img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .bettergeo-history-fallback .bgh-center {
   display: flex;
