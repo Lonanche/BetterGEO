@@ -282,26 +282,30 @@ function playerColumn(
   return column;
 }
 function avatar(player: Player, styles: Styles) {
-  const c = styles.module(css.avatar);
-  const cell = node('div', styles.module(css.historyItem).cls('avatarCell'), 'avatar-cell');
-  const title = node('div', c.cls('titleAvatar'), 'avatar');
-  const img = node('div', c.cls('titleAvatarImage'), 'avatar-image');
+  const wrap = styles.module(css.avatar),
+    frame = styles.module(css.avatarFrame);
+  const cell = node(
+    'div',
+    `${wrap.cls('avatar', 'bordered')} ${styles.module(css.historyItem).cls('avatarCell')}`.trim(),
+    'avatar-cell',
+  );
+  const inner = node('div', frame.cls('frame'), 'avatar');
+  const backdrop = node('span', frame.cls('backdrop'), 'avatar-image');
   if (player.pin?.url) {
-    const portrait = image(
-      `/images/resize:fit:96:0/gravity:ce/plain/${player.pin.url}`,
-      c.cls('image'),
-    );
+    const portrait = image(`/images/resize:fit:96:0/gravity:ce/plain/${player.pin.url}`, '');
     portrait.loading = 'eager';
     portrait.decoding = 'async';
-    img.append(portrait);
+    backdrop.append(portrait);
   }
-  const border = image(
+  const border = node('span', frame.cls('frameImage'), 'avatar-border');
+  const borderImg = image(
     `/static/avatars/tiers/low-quality/tier-${Number.isFinite(player.tier) ? player.tier : 100}.webp`,
-    `${c.cls('titleAvatarBorder', 'titleAvatarBorderImage')} bgh-avatar-border`.trim(),
+    '',
   );
-  border.decoding = 'async';
-  title.append(img, border);
-  cell.append(title);
+  borderImg.decoding = 'async';
+  border.append(borderImg);
+  inner.append(backdrop, border);
+  cell.append(inner);
   return cell;
 }
 function image(src: string, className: string, width?: number, height?: number) {

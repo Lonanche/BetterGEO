@@ -453,12 +453,13 @@ test('native history layout mirrors players, links cards to summaries, and brows
   const right = widget.querySelector(sel(css.historyItem, 'gameDataSideRight'))!;
   assert.ok(left.firstElementChild?.classList.contains(cls(css.historyPlayer, 'left')));
   assert.ok(left.lastElementChild?.classList.contains(cls(css.historyItem, 'avatarCell')));
+  assert.ok(left.lastElementChild?.classList.contains(cls(css.avatar, 'avatar')));
+  assert.ok(left.lastElementChild?.classList.contains(cls(css.avatar, 'bordered')));
   const portrait = left.querySelector<HTMLImageElement>(
-    `${sel(css.avatar, 'titleAvatarImage')} img`,
+    `${sel(css.avatarFrame, 'frame')} ${sel(css.avatarFrame, 'backdrop')} img`,
   )!;
-  assert.ok(portrait.classList.contains(cls(css.avatar, 'image')));
   assert.equal(portrait.getAttribute('src'), '/images/resize:fit:96:0/gravity:ce/plain/pin/me.png');
-  assert.ok(left.querySelector(sel(css.avatar, 'titleAvatarBorderImage')));
+  assert.ok(left.querySelector(`${sel(css.avatarFrame, 'frameImage')} img`));
   assert.ok(right.firstElementChild?.classList.contains(cls(css.historyItem, 'avatarCell')));
   const nick = left.querySelector('a')!;
   assert.equal(nick.textContent, 'Me');

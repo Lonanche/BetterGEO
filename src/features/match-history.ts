@@ -349,6 +349,11 @@ const CSS = `
   height: 100%;
   pointer-events: none;
 }
+.bettergeo-history-fallback .bgh-avatar-border img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .bettergeo-history-fallback .bgh-center {
   display: flex;
   align-items: center;

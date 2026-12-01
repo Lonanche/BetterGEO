@@ -104,13 +104,8 @@ export const historyPlayer = spec(
   historyItem,
 );
 export const historyNick = spec('game history nick', ['root', 'identity', 'nick'], historyItem);
-export const avatar = spec('avatar', [
-  'titleAvatar',
-  'titleAvatarImage',
-  'titleAvatarBorder',
-  'titleAvatarBorderImage',
-  'image',
-]);
+export const avatar = spec('avatar', ['avatar', 'bordered']);
+export const avatarFrame = spec('avatar frame', ['frame', 'backdrop', 'frameImage']);
 export const select = spec('select', [
   'dropdown',
   'select',
@@ -173,6 +168,7 @@ export const allModules: readonly StyleModule[] = [
   historyPlayer,
   historyNick,
   avatar,
+  avatarFrame,
   select,
   overlayModal,
   overlayPortal,
