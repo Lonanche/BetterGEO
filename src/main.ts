@@ -3,7 +3,6 @@ import { PageEvents } from './core/page';
 import { FeatureManager } from './core/settings';
 import { openSettings } from './core/menu';
 import { GeoGuessrApi } from './geoguessr/api';
-import { summaryRecovery } from './features/summary-recovery';
 import { gameResults } from './features/game-results';
 import { countryPerformance } from './features/country-performance';
 import { tournamentsLink } from './features/tournaments-link';
@@ -23,15 +22,7 @@ network.observe(
   },
 );
 const manager = new FeatureManager(
-  [
-    summaryRecovery,
-    gameResults,
-    matchHistory,
-    profileStatus,
-    countryPerformance,
-    randomMap,
-    tournamentsLink,
-  ],
+  [gameResults, matchHistory, profileStatus, countryPerformance, randomMap, tournamentsLink],
   { page, network, events, api },
 );
 manager.start();

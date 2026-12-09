@@ -138,13 +138,6 @@ export const menuItem = spec('header menu item', [
   'title',
   'description',
 ]);
-export const errorPage = spec('error page', [
-  'errorPage',
-  'heading',
-  'title',
-  'cta',
-  'illustration',
-]);
 /** Map page "My games" score history. */
 export const mapScores = spec('map scores', [
   'rowContainer',
@@ -176,7 +169,6 @@ export const allModules: readonly StyleModule[] = [
   spacer,
   menu,
   menuItem,
-  errorPage,
   mapScores,
 ];
 

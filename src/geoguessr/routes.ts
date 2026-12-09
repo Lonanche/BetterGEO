@@ -1,8 +1,3 @@
-const duelRoute =
-  /^\/(?:[a-z]{2}\/)?((?:team-)?duels)\/([a-f0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\/summary)?\/?$/i;
-export function duelId(path = location.pathname) {
-  return path.match(duelRoute)?.[2];
-}
 export function profileId(path = location.pathname) {
   return path.match(/^\/(?:[a-z]{2}\/)?user\/([^/]+)\/?$/)?.[1];
 }

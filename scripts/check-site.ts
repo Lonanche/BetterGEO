@@ -6,7 +6,7 @@
  * Loads GeoGuessr's current stylesheets and scripts and verifies, with the same parsing
  * code the userscript runs:
  *   - every CSS module signature in src/geoguessr/styles.ts matches exactly one module;
- *   - page hooks outside CSS (routes, router global, data-qa attributes) still exist;
+ *   - page hooks outside CSS (routes, APIs, data-qa attributes) still exist;
  *   - hard-coded image URLs still load.
  * Exits non-zero on any failure, so CI can flag a GeoGuessr update before users do.
  */
@@ -58,9 +58,9 @@ if (!base) fail('GeoGuessr no longer serves its bundle from /static/_start/ (new
 // The entry script lists every lazily loaded chunk, including all stylesheets.
 const entries = [...assets(home, 'js')].filter((name) => /^index-/.test(name));
 const scripts = await pool([...entries], 4, (name) => text(base + name));
-// Lazily loaded chunks with hooks checked below: route loaders and the maps API client.
+// Lazily loaded chunks with hooks checked below: the maps API client.
 const lazy = [...new Set(scripts.flatMap((script) => [...assets(script, 'js')]))].filter((name) =>
-  /^(?:summary|maps\.api)-/.test(name),
+  /^maps\.api-/.test(name),
 );
 scripts.push(...(await pool(lazy, 8, (name) => text(base + name))));
 const cssFiles = new Set([...assets(home, 'css'), ...assets(profilePage, 'css')]);
@@ -100,15 +100,11 @@ for (const spec of allModules) {
 console.log('\nPage hooks');
 const bundle = scripts.join('\n');
 const hooks: [string, boolean][] = [
-  ['router global __TSR_ROUTER__', bundle.includes('__TSR_ROUTER__')],
-  ['server functions under /_serverFn/', bundle.includes('/_serverFn/')],
   ['duel summary route /duels/$token/summary', bundle.includes('/duels/$token/summary')],
-  ['duel summary loader id duels/[token]/summary', /duels\/\[token\]\/summary/.test(bundle)],
   ['profile route /user/$slug', bundle.includes('/user/$slug')],
   ['map route /maps/$slug', bundle.includes('/maps/$slug')],
   ['results route /results/$token', bundle.includes('/results/$token')],
   ['tournaments route /multiplayer/tournaments', bundle.includes('/multiplayer/tournaments')],
-  ['account API /api/v3/profiles/', bundle.includes('/api/v3/profiles/')],
   ['map scores API /api/v3/scores/…/me/games', /\/api\/v3\/scores\/[^`]*\/me\/games/.test(bundle)],
   ['profile name data-qa="user-card-title"', profilePage.includes('data-qa="user-card-title"')],
 ];
