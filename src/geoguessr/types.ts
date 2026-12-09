@@ -27,7 +27,14 @@ interface DuelRound {
   damageMultiplier?: number;
   lat?: number;
   lng?: number;
-  panorama?: { lat?: number; lng?: number };
+  panorama?: {
+    lat?: number;
+    lng?: number;
+    panoId?: string;
+    heading?: number;
+    pitch?: number;
+    zoom?: number;
+  };
 }
 export interface Duel {
   gameId: string;
@@ -55,7 +62,7 @@ export interface HistoryEntry {
 export interface GameHistory {
   entries: HistoryEntry[];
 }
-/** Props GeoGuessr's route loaders return; the summary page reads these three. */
+/** Loader data GeoGuessr's duel summary route returns. */
 export interface SummaryProps {
   statusCode?: number;
   game?: unknown;
@@ -64,7 +71,9 @@ export interface SummaryProps {
 }
 /** The subset of TanStack Router (exposed as `__TSR_ROUTER__`) recovery relies on. */
 export interface PageRouter {
-  state?: { matches?: { routeId?: string; loaderData?: { props?: SummaryProps } }[] };
+  state?: {
+    matches?: { routeId?: string; loaderData?: SummaryProps & { props?: SummaryProps } }[];
+  };
   invalidate(): Promise<unknown>;
 }
 export type PageWindow = Window & typeof globalThis & { __TSR_ROUTER__?: PageRouter };

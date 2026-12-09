@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterGEO
 // @namespace    BetterGEO
-// @version      0.3.1
+// @version      0.3.2
 // @description  Toggleable GeoGuessr improvements: old duel summaries, map result links, hidden recent duels, profile restrictions, country ranked stats, random maps, and tournaments.
 // @author       trausi
 // @homepageURL  https://github.com/lonanche/BetterGEO
@@ -639,16 +639,6 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
         throw new Error("Unexpected random map URL.");
       return url.href;
     }
-    /** The signed-in account's user ID. */
-    currentUserId() {
-      return this.cache.get("current-user", async () => {
-        const data = await this.json("/api/v3/profiles/", "Account API");
-        const user = data && typeof data === "object" && "user" in data ? data.user : void 0;
-        const id = user?.id ?? user?.userId;
-        if (typeof id !== "string" || !id) throw new Error("Sign in to recover this summary.");
-        return id;
-      });
-    }
     userStatus(userId) {
       return this.cache.get(`user-status:${userId}`, async () => {
         const data = await this.json(`/api/v3/users/${encodeURIComponent(userId)}`, "Profile API");
@@ -1023,6 +1013,16 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
   };
 
   // src/geoguessr/summary.ts
+  function decodePanoId(panoId) {
+    if (!panoId || panoId.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(panoId)) return panoId;
+    let decoded = "";
+    for (let i = 0; i < panoId.length; i += 2) {
+      const code = parseInt(panoId.slice(i, i + 2), 16);
+      if (code < 32 || code > 126) return panoId;
+      decoded += String.fromCharCode(code);
+    }
+    return decoded;
+  }
   function summaryShape(game) {
     const options = game.options || {};
     const rounds = game.rounds.filter(
@@ -1030,6 +1030,7 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
         (team2) => team2.roundResults?.some((result) => result.roundNumber === round2.roundNumber)
       )
     );
+    const mode = options.movementOptions?.forbidRotating || options.competitiveGameMode === "NmpzDuels" ? "NoMoveZoomPan" : options.movementOptions?.forbidMoving || options.competitiveGameMode === "NoMoveDuels" ? "NoMove" : "Moving";
     return {
       gameId: game.gameId,
       context: game.context ?? null,
@@ -1042,7 +1043,7 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
         mapName: options.map?.name || "Recovered duel",
         mapSlug: options.mapSlug || options.map?.slug,
         maxRoundTime: options.maxRoundTime ?? 0,
-        mode: options.movementOptions?.forbidRotating ? "NoMoveNoZoom" : options.movementOptions?.forbidMoving ? "NoMove" : "Moving",
+        mode,
         roundWinMultiplierIncrement: options.roundWinMultiplierIncrement || 0
       },
       teams: game.teams.map((team2) => ({
@@ -1054,18 +1055,25 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
         })),
         roundResults: team2.roundResults || []
       })),
-      rounds: rounds.map((round2) => ({
-        roundNumber: round2.roundNumber,
-        isHealingRound: !!round2.isHealingRound,
-        multiplier: round2.multiplier ?? round2.damageMultiplier ?? 1,
-        lat: round2.panorama?.lat ?? round2.lat,
-        lng: round2.panorama?.lng ?? round2.lng,
-        panorama: { lat: round2.panorama?.lat ?? round2.lat, lng: round2.panorama?.lng ?? round2.lng }
-      }))
+      rounds: rounds.map((round2) => {
+        const pano = round2.panorama;
+        const lat = pano?.lat ?? round2.lat;
+        const lng = pano?.lng ?? round2.lng;
+        const panoId = typeof pano?.panoId === "string" ? decodePanoId(pano.panoId) : void 0;
+        return {
+          roundNumber: round2.roundNumber,
+          isHealingRound: !!round2.isHealingRound,
+          multiplier: round2.multiplier ?? round2.damageMultiplier ?? 1,
+          lat,
+          lng,
+          ...panoId !== void 0 && { panoId },
+          ...typeof pano?.heading === "number" && { heading: pano.heading },
+          ...typeof pano?.pitch === "number" && { pitch: pano.pitch },
+          ...typeof pano?.zoom === "number" && { zoom: pano.zoom },
+          panorama: { lat, lng, ...panoId !== void 0 && { panoId } }
+        };
+      })
     };
-  }
-  function summaryProps(game, userId, current = {}) {
-    return { ...current, statusCode: 200, game: summaryShape(game), userId };
   }
 
   // src/features/summary-recovery.ts
@@ -1104,15 +1112,13 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
         }
         if (line.textContent !== message) line.textContent = message;
       }
-      async function repair(game, userId, router, version) {
-        const payload = summaryProps(game, userId, summaryMatch(router)?.loaderData?.props);
+      async function repair(game, router, version) {
+        const payload = summaryShape(game);
+        const resultPath2 = `/api/v4/game-results/duels/${encodeURIComponent(game.gameId)}`;
         let intercepted = false;
         const remove = scope.own(
           network2.intercept((url) => {
-            if (!valid(game.gameId, version) || url.origin !== location.origin || !url.pathname.startsWith("/_serverFn/"))
-              return void 0;
-            const query = decodeURIComponent(url.search);
-            if (!/duels\/\[token\]\/summary/.test(query) || !query.includes(game.gameId))
+            if (!valid(game.gameId, version) || url.origin !== location.origin || url.pathname !== resultPath2)
               return void 0;
             intercepted = true;
             return new page2.Response(JSON.stringify(payload), {
@@ -1154,14 +1160,15 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
           return;
         }
         try {
-          const props = summaryMatch(router)?.loaderData?.props;
-          const broken = props?.statusCode === 404 || /Game not found|couldn.t be found/i.test(document.body?.textContent || "");
+          const data = summaryMatch(router)?.loaderData;
+          const statusCode = data?.statusCode ?? data?.props?.statusCode;
+          const broken = statusCode === 404 || /Game not found|couldn.t be found/i.test(document.body?.textContent || "");
           if (!broken) return;
           attempted = true;
           busy = true;
           status("Trying to display this summary\u2026");
-          const [game, userId] = await Promise.all([api2.finishedDuel(id), api2.currentUserId()]);
-          if (valid(id, version)) await repair(game, userId, router, version);
+          const game = await api2.finishedDuel(id);
+          if (valid(id, version)) await repair(game, router, version);
         } catch (error) {
           if (valid(id, version)) {
             console.error("[BetterGEO summary recovery]", error);

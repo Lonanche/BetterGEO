@@ -58,9 +58,9 @@ if (!base) fail('GeoGuessr no longer serves its bundle from /static/_start/ (new
 // The entry script lists every lazily loaded chunk, including all stylesheets.
 const entries = [...assets(home, 'js')].filter((name) => /^index-/.test(name));
 const scripts = await pool([...entries], 4, (name) => text(base + name));
-// Lazily loaded chunks with hooks checked below: route loaders and the maps API client.
+// Lazily loaded chunks with hooks checked below: route loaders and API clients.
 const lazy = [...new Set(scripts.flatMap((script) => [...assets(script, 'js')]))].filter((name) =>
-  /^(?:summary|maps\.api)-/.test(name),
+  /^(?:summary|game-results\.api|maps\.api)-/.test(name),
 );
 scripts.push(...(await pool(lazy, 8, (name) => text(base + name))));
 const cssFiles = new Set([...assets(home, 'css'), ...assets(profilePage, 'css')]);
@@ -101,14 +101,20 @@ console.log('\nPage hooks');
 const bundle = scripts.join('\n');
 const hooks: [string, boolean][] = [
   ['router global __TSR_ROUTER__', bundle.includes('__TSR_ROUTER__')],
-  ['server functions under /_serverFn/', bundle.includes('/_serverFn/')],
   ['duel summary route /duels/$token/summary', bundle.includes('/duels/$token/summary')],
-  ['duel summary loader id duels/[token]/summary', /duels\/\[token\]\/summary/.test(bundle)],
+  [
+    'team duel summary route /team-duels/$token/summary',
+    bundle.includes('/team-duels/$token/summary'),
+  ],
+  [
+    'duel results API /api/v4/game-results/duels/…',
+    bundle.includes('/api/v4/game-results/') && bundle.includes('getDuelGameResult'),
+  ],
+  ['duel summary loader uses game-results.api', /from"\.\/game-results\.api-/.test(bundle)],
   ['profile route /user/$slug', bundle.includes('/user/$slug')],
   ['map route /maps/$slug', bundle.includes('/maps/$slug')],
   ['results route /results/$token', bundle.includes('/results/$token')],
   ['tournaments route /multiplayer/tournaments', bundle.includes('/multiplayer/tournaments')],
-  ['account API /api/v3/profiles/', bundle.includes('/api/v3/profiles/')],
   ['map scores API /api/v3/scores/…/me/games', /\/api\/v3\/scores\/[^`]*\/me\/games/.test(bundle)],
   ['profile name data-qa="user-card-title"', profilePage.includes('data-qa="user-card-title"')],
 ];

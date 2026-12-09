@@ -3,8 +3,8 @@ import { nativeSelector } from '../core/native-styles';
 import { hydrated } from '../core/page';
 import { duelId } from '../geoguessr/routes';
 import { errorPage } from '../geoguessr/styles';
-import { summaryProps } from '../geoguessr/summary';
-import type { Duel, PageRouter, SummaryProps } from '../geoguessr/types';
+import { summaryShape } from '../geoguessr/summary';
+import type { Duel, PageRouter } from '../geoguessr/types';
 const summaryRoute = /\/(?:team-)?duels\/\$token\/summary\/?$/;
 const errorSelector = () => nativeSelector(errorPage, 'errorPage');
 /** GeoGuessr's loader state for the current summary page. */
@@ -13,8 +13,8 @@ function summaryMatch(router: PageRouter | undefined) {
 }
 /**
  * Old duels make GeoGuessr's summary loader return 404 although the game server still
- * has them. Re-run the route loader and answer its server-function request with the
- * finished duel, so GeoGuessr renders its own summary page.
+ * has them. Re-run the route loader and answer its `/api/v4/game-results/duels/<id>`
+ * request with the finished duel, so GeoGuessr renders its own summary page.
  */
 export const summaryRecovery: Feature = {
   id: 'summary-recovery',
@@ -50,20 +50,17 @@ export const summaryRecovery: Feature = {
       }
       if (line.textContent !== message) line.textContent = message;
     }
-    async function repair(game: Duel, userId: string, router: PageRouter, version: number) {
-      const payload = summaryProps(game, userId, summaryMatch(router)?.loaderData?.props);
+    async function repair(game: Duel, router: PageRouter, version: number) {
+      const payload = summaryShape(game);
+      const resultPath = `/api/v4/game-results/duels/${encodeURIComponent(game.gameId)}`;
       let intercepted = false;
       const remove = scope.own(
         network.intercept((url) => {
           if (
             !valid(game.gameId, version) ||
             url.origin !== location.origin ||
-            !url.pathname.startsWith('/_serverFn/')
+            url.pathname !== resultPath
           )
-            return undefined;
-          // The loader request names its route and the page URL in a serialized payload.
-          const query = decodeURIComponent(url.search);
-          if (!/duels\/\[token\]\/summary/.test(query) || !query.includes(game.gameId))
             return undefined;
           intercepted = true;
           return new page.Response(JSON.stringify(payload), {
@@ -107,16 +104,17 @@ export const summaryRecovery: Feature = {
         return;
       }
       try {
-        const props: SummaryProps | undefined = summaryMatch(router)?.loaderData?.props;
+        const data = summaryMatch(router)?.loaderData;
+        const statusCode = data?.statusCode ?? data?.props?.statusCode;
         const broken =
-          props?.statusCode === 404 ||
+          statusCode === 404 ||
           /Game not found|couldn.t be found/i.test(document.body?.textContent || '');
         if (!broken) return;
         attempted = true;
         busy = true;
         status('Trying to display this summary…');
-        const [game, userId] = await Promise.all([api.finishedDuel(id), api.currentUserId()]);
-        if (valid(id, version)) await repair(game, userId, router, version);
+        const game = await api.finishedDuel(id);
+        if (valid(id, version)) await repair(game, router, version);
       } catch (error) {
         if (valid(id, version)) {
           console.error('[BetterGEO summary recovery]', error);

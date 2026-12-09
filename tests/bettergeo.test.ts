@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { RequestCache, GeoGuessrApi } from '../src/geoguessr/api';
 import { ScoreIndex } from '../src/geoguessr/scores';
-import { summaryProps, summaryShape } from '../src/geoguessr/summary';
+import { summaryShape } from '../src/geoguessr/summary';
 import { duelId, mapId, profileId } from '../src/geoguessr/routes';
 import { Scope } from '../src/core/scope';
 import { Network } from '../src/core/network';
@@ -104,17 +104,26 @@ test('shared cache deduplicates concurrent reads and retries errors', async () =
   assert.equal(await cache.get('bad', async () => 42), 42);
 });
 
-test('summary excludes unplayed locations and preserves other loader props', () => {
-  const result = summaryShape(duel);
+test('summary excludes unplayed locations, maps NMPZ mode, and decodes hex panoId', () => {
+  const result = summaryShape({
+    ...duel,
+    options: { movementOptions: { forbidRotating: true } },
+    rounds: [
+      {
+        ...duel.rounds[0]!,
+        panorama: { lat: 1, lng: 2, panoId: '616263', heading: 90, pitch: 5, zoom: 1 },
+      },
+      duel.rounds[1]!,
+    ],
+  });
+  assert.equal(result.gameId, id);
+  assert.equal(result.options.mode, 'NoMoveZoomPan');
+  assert.equal(result.options.maxRoundTime, 0);
   assert.equal(result.rounds.length, 1);
   assert.equal(result.rounds[0]?.multiplier, 2);
-  assert.equal(result.rounds[0]?.panorama.lat, 1);
-  assert.equal(result.options.maxRoundTime, 0);
-  const props = summaryProps(duel, 'user', { statusCode: 404, seo: { title: 'Duel' } });
-  assert.equal(props.statusCode, 200);
-  assert.equal(props.userId, 'user');
-  assert.deepEqual(props.seo, { title: 'Duel' });
-  assert.equal((props.game as { gameId: string }).gameId, id);
+  assert.equal(result.rounds[0]?.lat, 1);
+  assert.equal(result.rounds[0]?.panoId, 'abc');
+  assert.equal(result.rounds[0]?.heading, 90);
 });
 
 test('routes support locales and team duels without matching replay pages', () => {
@@ -224,12 +233,11 @@ test('profile requests cannot insert stale widgets after navigation or disabling
 const errorMarkup = `<div class="${cls(css.errorPage, 'errorPage')}"><h1>Game not found</h1><p>This game couldn't be found</p></div>`;
 function summaryRouter(invalidate: () => Promise<unknown>, routeId = '/duels/$token/summary') {
   return {
-    state: { matches: [{ routeId, loaderData: { props: { statusCode: 404, seo: { t: 1 } } } }] },
+    state: { matches: [{ routeId, loaderData: { statusCode: 404, seo: { type: 'NoIndex' } } }] },
     invalidate,
   };
 }
-const loaderUrl = (route: string, href: string) =>
-  `/_serverFn/abc123?payload=${encodeURIComponent(JSON.stringify({ data: { routeId: route, href } }))}`;
+const resultUrl = (gameId: string) => `/api/v4/game-results/duels/${encodeURIComponent(gameId)}`;
 test('summary uses shared middleware and disabling blocks late recovery', async () => {
   const f = fixture(`/duels/${id}/summary`, errorMarkup);
   let resolve!: (game: Duel) => void;
@@ -238,7 +246,6 @@ test('summary uses shared middleware and disabling blocks late recovery', async 
     new Promise((done) => {
       resolve = done;
     });
-  f.api.currentUserId = async () => 'user';
   f.page.__TSR_ROUTER__ = summaryRouter(async () => {
     invalidations++;
   });
@@ -293,24 +300,20 @@ test('settings persist toggles and release each feature enable cycle exactly onc
 test('summary recovery answers only its own loader request and leaves the URL alone', async () => {
   const f = fixture(`/en/team-duels/${id}/summary?keep=1`, errorMarkup);
   f.api.finishedDuel = async () => duel;
-  f.api.currentUserId = async () => 'user';
   let payload: Record<string, unknown> | undefined;
-  const own = loaderUrl('team-duels/[token]/summary', `/en/team-duels/${id}/summary?keep=1`);
+  const own = resultUrl(id);
   f.page.__TSR_ROUTER__ = summaryRouter(async () => {
-    // Other loaders, and summaries of other games, still reach GeoGuessr.
-    assert.deepEqual(await (await f.page.fetch(loaderUrl('_root', '/'))).json(), {});
-    const other = loaderUrl('team-duels/[token]/summary', '/team-duels/other/summary');
-    assert.deepEqual(await (await f.page.fetch(other)).json(), {});
+    // Other API calls, and summaries of other games, still reach GeoGuessr.
+    assert.deepEqual(await (await f.page.fetch('/api/v3/profiles/')).json(), {});
+    assert.deepEqual(await (await f.page.fetch(resultUrl('other'))).json(), {});
     payload = (await (await f.page.fetch(own)).json()) as Record<string, unknown>;
     document.querySelector(sel(css.errorPage, 'errorPage'))?.remove();
   }, '/team-duels/$token/summary');
   const scope = new Scope();
   summaryRecovery.enable(f, scope);
   await new Promise((done) => setTimeout(done, 190));
-  assert.equal(payload?.statusCode, 200);
-  assert.equal(payload?.userId, 'user');
-  assert.deepEqual(payload?.seo, { t: 1 });
-  assert.equal((payload?.game as { gameId: string }).gameId, id);
+  assert.equal(payload?.gameId, id);
+  assert.equal((payload?.rounds as unknown[]).length, 1);
   assert.equal(location.pathname + location.search, `/en/team-duels/${id}/summary?keep=1`);
   assert.deepEqual(await (await f.page.fetch(own)).json(), {});
   scope.dispose();
@@ -319,9 +322,8 @@ test('summary recovery answers only its own loader request and leaves the URL al
 
 test('summary recovery reports failures on the error page', async () => {
   const f = fixture(`/duels/${id}/summary`, errorMarkup);
-  f.api.finishedDuel = async () => duel;
-  f.api.currentUserId = async () => {
-    throw new Error('Sign in to recover this summary.');
+  f.api.finishedDuel = async () => {
+    throw new Error('Duel API: HTTP 404');
   };
   f.page.__TSR_ROUTER__ = summaryRouter(async () => {});
   const log = console.error;
@@ -332,7 +334,7 @@ test('summary recovery reports failures on the error page', async () => {
     await new Promise((done) => setTimeout(done, 130));
     assert.match(
       document.querySelector('[data-summary-recovery]')?.textContent ?? '',
-      /Could not display this summary: Sign in/,
+      /Could not display this summary: Duel API: HTTP 404/,
     );
   } finally {
     console.error = log;
