@@ -383,6 +383,11 @@ test('native history layout mirrors players, links cards to summaries, and brows
   const all = [...widget.querySelectorAll('button')].find(
     (button) => button.textContent === 'View all',
   )!;
+  assert.ok(all.classList.contains(cls(css.button, 'root')));
+  assert.ok(all.classList.contains(cls(css.button, 'variantSecondary')));
+  assert.ok(all.classList.contains(cls(css.buttonSize, 'small')));
+  assert.ok(all.classList.contains(cls(css.buttonSize, 'alignStart')));
+  assert.equal(all.firstElementChild?.tagName, 'SPAN');
   all.click();
   assert.equal(opened, 1);
   f.close();

@@ -44,14 +44,8 @@ export const profileWidget = spec('profile widget', [
 ]);
 export const headline = spec('headline', ['heading', 'italic', 'balanceTextWrap']);
 export const typography = spec('typography', ['boldWeight', 'white60Variant']);
-export const button = spec('button', [
-  'button',
-  'variantTertiary',
-  'sizeSmall',
-  'wrapper',
-  'label',
-  'loadingIndicator',
-]);
+export const button = spec('button', ['root', 'variantSecondary']);
+export const buttonSize = spec('button size', ['small', 'alignStart']);
 export const carousel = spec('carousel', [
   'carouselContainer',
   'carouselWrapper',
@@ -154,6 +148,7 @@ export const allModules: readonly StyleModule[] = [
   headline,
   typography,
   button,
+  buttonSize,
   carousel,
   historyModal,
   historyList,

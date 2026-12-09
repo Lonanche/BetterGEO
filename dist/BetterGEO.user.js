@@ -854,14 +854,8 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
   ]);
   var headline = spec("headline", ["heading", "italic", "balanceTextWrap"]);
   var typography = spec("typography", ["boldWeight", "white60Variant"]);
-  var button = spec("button", [
-    "button",
-    "variantTertiary",
-    "sizeSmall",
-    "wrapper",
-    "label",
-    "loadingIndicator"
-  ]);
+  var button = spec("button", ["root", "variantSecondary"]);
+  var buttonSize = spec("button size", ["small", "alignStart"]);
   var carousel = spec("carousel", [
     "carouselContainer",
     "carouselWrapper",
@@ -1815,12 +1809,14 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     return widget2;
   }
   function nativeButton(text, styles) {
-    const b = styles.module(button);
-    const button2 = node("button", b.cls("button", "variantTertiary", "sizeSmall"), "button");
+    const b = styles.module(button), size = styles.module(buttonSize);
+    const button2 = node(
+      "button",
+      `${b.cls("root", "variantSecondary")} ${size.cls("small", "alignStart")}`.trim(),
+      "button"
+    );
     button2.type = "button";
-    const wrapper = element("div", b.cls("wrapper"));
-    wrapper.append(element("span", b.cls("label"), text));
-    button2.append(wrapper);
+    button2.append(element("span", "", text));
     return button2;
   }
   function carousel2(entries, userId, styles) {

@@ -37,12 +37,15 @@ export function historyView(entries: HistoryEntry[], userId: string, showAll: ()
   return widget;
 }
 function nativeButton(text: string, styles: Styles) {
-  const b = styles.module(css.button);
-  const button = node('button', b.cls('button', 'variantTertiary', 'sizeSmall'), 'button');
+  const b = styles.module(css.button),
+    size = styles.module(css.buttonSize);
+  const button = node(
+    'button',
+    `${b.cls('root', 'variantSecondary')} ${size.cls('small', 'alignStart')}`.trim(),
+    'button',
+  );
   button.type = 'button';
-  const wrapper = element('div', b.cls('wrapper'));
-  wrapper.append(element('span', b.cls('label'), text));
-  button.append(wrapper);
+  button.append(element('span', '', text));
   return button;
 }
 function carousel(entries: HistoryEntry[], userId: string, styles: Styles) {
