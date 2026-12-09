@@ -3,16 +3,14 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { RequestCache, GeoGuessrApi } from '../src/geoguessr/api';
 import { ScoreIndex } from '../src/geoguessr/scores';
-import { summaryProps, summaryShape } from '../src/geoguessr/summary';
-import { duelId, mapId, profileId } from '../src/geoguessr/routes';
+import { mapId, profileId } from '../src/geoguessr/routes';
 import { Scope } from '../src/core/scope';
 import { Network } from '../src/core/network';
 import { PageEvents } from '../src/core/page';
 import { FeatureManager } from '../src/core/settings';
 import { gameResults } from '../src/features/game-results';
 import { matchHistory } from '../src/features/match-history';
-import { summaryRecovery } from '../src/features/summary-recovery';
-import type { Duel, GameHistory, PageWindow } from '../src/geoguessr/types';
+import type { GameHistory, PageWindow } from '../src/geoguessr/types';
 import type { Services } from '../src/core/feature';
 import * as css from '../src/geoguessr/styles';
 import { cls, nativeCss, sel } from './native';
@@ -29,7 +27,7 @@ function fixture(path: string, html = '', { styled = true } = {}) {
   });
   const page = dom.window as unknown as PageWindow;
   const originals = new Map<string, PropertyDescriptor | undefined>();
-  for (const name of ['GM_getValue', 'GM_setValue', 'GM_xmlhttpRequest'])
+  for (const name of ['GM_getValue', 'GM_setValue'])
     originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
   for (const name of [
     'window',
@@ -72,20 +70,6 @@ function fixture(path: string, html = '', { styled = true } = {}) {
   return { ...services, close };
 }
 const id = 'a'.repeat(24);
-const duel: Duel = {
-  gameId: id,
-  status: 'Finished',
-  rounds: [
-    {
-      roundNumber: 1,
-      endTime: '2026-01-01T12:00:00Z',
-      panorama: { lat: 1, lng: 2 },
-      damageMultiplier: 2,
-    },
-    { roundNumber: 2, lat: 99, lng: 99 },
-  ],
-  teams: [{ id: 'one', players: [{ playerId: 'user' }], roundResults: [{ roundNumber: 1 }] }],
-};
 test('shared cache deduplicates concurrent reads and retries errors', async () => {
   const cache = new RequestCache();
   let calls = 0;
@@ -104,22 +88,7 @@ test('shared cache deduplicates concurrent reads and retries errors', async () =
   assert.equal(await cache.get('bad', async () => 42), 42);
 });
 
-test('summary excludes unplayed locations and preserves other loader props', () => {
-  const result = summaryShape(duel);
-  assert.equal(result.rounds.length, 1);
-  assert.equal(result.rounds[0]?.multiplier, 2);
-  assert.equal(result.rounds[0]?.panorama.lat, 1);
-  assert.equal(result.options.maxRoundTime, 0);
-  const props = summaryProps(duel, 'user', { statusCode: 404, seo: { title: 'Duel' } });
-  assert.equal(props.statusCode, 200);
-  assert.equal(props.userId, 'user');
-  assert.deepEqual(props.seo, { title: 'Duel' });
-  assert.equal((props.game as { gameId: string }).gameId, id);
-});
-
-test('routes support locales and team duels without matching replay pages', () => {
-  assert.equal(duelId(`/en/team-duels/${id}/summary`), id);
-  assert.equal(duelId(`/duels/${id}/replay`), undefined);
+test('routes support locales', () => {
   assert.equal(profileId('/en/user/person'), 'person');
   assert.equal(mapId('/en/maps/world'), 'world');
 });
@@ -221,39 +190,6 @@ test('profile requests cannot insert stale widgets after navigation or disabling
   f.close();
 });
 
-const errorMarkup = `<div class="${cls(css.errorPage, 'errorPage')}"><h1>Game not found</h1><p>This game couldn't be found</p></div>`;
-function summaryRouter(invalidate: () => Promise<unknown>, routeId = '/duels/$token/summary') {
-  return {
-    state: { matches: [{ routeId, loaderData: { props: { statusCode: 404, seo: { t: 1 } } } }] },
-    invalidate,
-  };
-}
-const loaderUrl = (route: string, href: string) =>
-  `/_serverFn/abc123?payload=${encodeURIComponent(JSON.stringify({ data: { routeId: route, href } }))}`;
-test('summary uses shared middleware and disabling blocks late recovery', async () => {
-  const f = fixture(`/duels/${id}/summary`, errorMarkup);
-  let resolve!: (game: Duel) => void;
-  let invalidations = 0;
-  f.api.finishedDuel = () =>
-    new Promise((done) => {
-      resolve = done;
-    });
-  f.api.currentUserId = async () => 'user';
-  f.page.__TSR_ROUTER__ = summaryRouter(async () => {
-    invalidations++;
-  });
-  const scope = new Scope();
-  summaryRecovery.enable(f, scope);
-  await new Promise((done) => setTimeout(done, 110));
-  assert.ok(document.querySelector('[data-summary-recovery]'));
-  scope.dispose();
-  resolve(duel);
-  await tick();
-  assert.equal(invalidations, 0);
-  assert.equal(document.querySelector('[data-summary-recovery]'), null);
-  f.close();
-});
-
 test('settings persist toggles and release each feature enable cycle exactly once', () => {
   const f = fixture('/');
   let enabled = 0,
@@ -288,57 +224,6 @@ test('settings persist toggles and release each feature enable cycle exactly onc
   assert.equal(disposed, 1);
   assert.deepEqual(saved, { example: false });
   f.close();
-});
-
-test('summary recovery answers only its own loader request and leaves the URL alone', async () => {
-  const f = fixture(`/en/team-duels/${id}/summary?keep=1`, errorMarkup);
-  f.api.finishedDuel = async () => duel;
-  f.api.currentUserId = async () => 'user';
-  let payload: Record<string, unknown> | undefined;
-  const own = loaderUrl('team-duels/[token]/summary', `/en/team-duels/${id}/summary?keep=1`);
-  f.page.__TSR_ROUTER__ = summaryRouter(async () => {
-    // Other loaders, and summaries of other games, still reach GeoGuessr.
-    assert.deepEqual(await (await f.page.fetch(loaderUrl('_root', '/'))).json(), {});
-    const other = loaderUrl('team-duels/[token]/summary', '/team-duels/other/summary');
-    assert.deepEqual(await (await f.page.fetch(other)).json(), {});
-    payload = (await (await f.page.fetch(own)).json()) as Record<string, unknown>;
-    document.querySelector(sel(css.errorPage, 'errorPage'))?.remove();
-  }, '/team-duels/$token/summary');
-  const scope = new Scope();
-  summaryRecovery.enable(f, scope);
-  await new Promise((done) => setTimeout(done, 190));
-  assert.equal(payload?.statusCode, 200);
-  assert.equal(payload?.userId, 'user');
-  assert.deepEqual(payload?.seo, { t: 1 });
-  assert.equal((payload?.game as { gameId: string }).gameId, id);
-  assert.equal(location.pathname + location.search, `/en/team-duels/${id}/summary?keep=1`);
-  assert.deepEqual(await (await f.page.fetch(own)).json(), {});
-  scope.dispose();
-  f.close();
-});
-
-test('summary recovery reports failures on the error page', async () => {
-  const f = fixture(`/duels/${id}/summary`, errorMarkup);
-  f.api.finishedDuel = async () => duel;
-  f.api.currentUserId = async () => {
-    throw new Error('Sign in to recover this summary.');
-  };
-  f.page.__TSR_ROUTER__ = summaryRouter(async () => {});
-  const log = console.error;
-  console.error = () => {};
-  const scope = new Scope();
-  try {
-    summaryRecovery.enable(f, scope);
-    await new Promise((done) => setTimeout(done, 130));
-    assert.match(
-      document.querySelector('[data-summary-recovery]')?.textContent ?? '',
-      /Could not display this summary: Sign in/,
-    );
-  } finally {
-    console.error = log;
-    scope.dispose();
-    f.close();
-  }
 });
 
 test('React-owned markup is left alone until React hydrates it', async () => {
@@ -498,6 +383,11 @@ test('native history layout mirrors players, links cards to summaries, and brows
   const all = [...widget.querySelectorAll('button')].find(
     (button) => button.textContent === 'View all',
   )!;
+  assert.ok(all.classList.contains(cls(css.button, 'root')));
+  assert.ok(all.classList.contains(cls(css.button, 'variantSecondary')));
+  assert.ok(all.classList.contains(cls(css.buttonSize, 'small')));
+  assert.ok(all.classList.contains(cls(css.buttonSize, 'alignStart')));
+  assert.equal(all.firstElementChild?.tagName, 'SPAN');
   all.click();
   assert.equal(opened, 1);
   f.close();

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BetterGEO
 // @namespace    BetterGEO
-// @version      0.3.1
-// @description  Toggleable GeoGuessr improvements: old duel summaries, map result links, hidden recent duels, profile restrictions, country ranked stats, random maps, and tournaments.
+// @version      0.4.0
+// @description  Toggleable GeoGuessr improvements: map result links, hidden recent duels, profile restrictions, country ranked stats, random maps, and tournaments.
 // @author       trausi
 // @homepageURL  https://github.com/lonanche/BetterGEO
 // @supportURL   https://github.com/lonanche/BetterGEO/issues
@@ -13,11 +13,9 @@
 // @match        https://geoguessr.com/*
 // @run-at       document-start
 // @grant        unsafeWindow
-// @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
-// @connect      game-server.geoguessr.com
 // @noframes
 // ==/UserScript==
 "use strict";
@@ -502,16 +500,6 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
       (player) => record(player) && typeof player.playerId === "string" && optionalNumber(player.rankedSystemRating) && optionalNumber(player.tier)
     );
   }
-  function round(value) {
-    return record(value) && typeof value.roundNumber === "number" && Number.isFinite(value.roundNumber) && optionalNumber(value.lat) && optionalNumber(value.lng) && optionalNumber(value.multiplier) && optionalNumber(value.damageMultiplier) && optionalString(value.startTime) && optionalString(value.endTime) && (value.panorama == null || record(value.panorama) && optionalNumber(value.panorama.lat) && optionalNumber(value.panorama.lng));
-  }
-  function team(value) {
-    return record(value) && Array.isArray(value.players) && value.players.every(
-      (player) => record(player) && typeof player.playerId === "string" && optionalNumber(player.rankedSystemRating) && optionalNumber(player.tier) && (player.guesses == null || Array.isArray(player.guesses))
-    ) && (value.roundResults == null || Array.isArray(value.roundResults) && value.roundResults.every(
-      (result) => record(result) && typeof result.roundNumber === "number"
-    ));
-  }
   function historyResponse(data) {
     if (!record(data) || !Array.isArray(data.entries))
       throw new Error("Unexpected game history response.");
@@ -521,11 +509,6 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
       ) && (entry.duel == null || record(entry.duel) && optionalString(entry.duel.gameMode) && optionalString(entry.duel.winnerId) && (entry.duel.teams == null || Array.isArray(entry.duel.teams) && entry.duel.teams.every(historyTeam)) && (entry.duel.rounds == null || Array.isArray(entry.duel.rounds) && entry.duel.rounds.every(historyRound)))
     );
     return { entries };
-  }
-  function finishedDuelResponse(data, id) {
-    if (!record(data) || data.gameId !== id || data.status !== "Finished" || !Array.isArray(data.rounds) || !data.rounds.every(round) || !Array.isArray(data.teams) || !data.teams.every(team) || data.options != null && !record(data.options))
-      throw new Error("Finished duel data unavailable.");
-    return data;
   }
 
   // src/geoguessr/countries.ts
@@ -639,16 +622,6 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
         throw new Error("Unexpected random map URL.");
       return url.href;
     }
-    /** The signed-in account's user ID. */
-    currentUserId() {
-      return this.cache.get("current-user", async () => {
-        const data = await this.json("/api/v3/profiles/", "Account API");
-        const user = data && typeof data === "object" && "user" in data ? data.user : void 0;
-        const id = user?.id ?? user?.userId;
-        if (typeof id !== "string" || !id) throw new Error("Sign in to recover this summary.");
-        return id;
-      });
-    }
     userStatus(userId) {
       return this.cache.get(`user-status:${userId}`, async () => {
         const data = await this.json(`/api/v3/users/${encodeURIComponent(userId)}`, "Profile API");
@@ -687,30 +660,31 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
         return historyResponse(data);
       });
     }
-    finishedDuel(id) {
-      return this.cache.get(
-        `duel:${id}`,
-        () => new Promise((resolve, reject) => {
-          GM_xmlhttpRequest({
-            method: "GET",
-            url: `https://game-server.geoguessr.com/api/duels/${encodeURIComponent(id)}`,
-            timeout: 2e4,
-            onload(response) {
-              try {
-                if (response.status !== 200) throw new Error(`Duel API: HTTP ${response.status}`);
-                resolve(finishedDuelResponse(JSON.parse(response.responseText), id));
-              } catch (error) {
-                reject(error);
-              }
-            },
-            onerror: () => reject(new Error("Duel API request failed.")),
-            ontimeout: () => reject(new Error("Duel API request timed out.")),
-            onabort: () => reject(new Error("Duel API request aborted."))
-          });
-        })
-      );
-    }
   };
+
+  // src/geoguessr/routes.ts
+  function profileId(path2 = location.pathname) {
+    return path2.match(/^\/(?:[a-z]{2}\/)?user\/([^/]+)\/?$/)?.[1];
+  }
+  function mapId(path2 = location.pathname) {
+    return path2.match(/^\/(?:[a-z]{2}\/)?maps\/([^/]+)/)?.[1];
+  }
+  var resultPath = (token) => `/results/${encodeURIComponent(token)}`;
+  var duelPath = (id, view) => `/duels/${encodeURIComponent(id)}/${view}`;
+  function viewedProfileId(path2 = location.pathname) {
+    const direct = profileId(path2);
+    if (direct) return direct;
+    if (!/^\/(?:[a-z]{2}\/)?me\/profile\/?$/.test(path2)) return void 0;
+    const value = document.querySelector('[name="copy-link"]')?.value;
+    if (!value) return void 0;
+    try {
+      const url = new URL(value, location.origin);
+      if (url.origin !== location.origin) return void 0;
+      return profileId(url.pathname);
+    } catch {
+      return void 0;
+    }
+  }
 
   // src/core/native-styles.ts
   var formats = [
@@ -845,34 +819,6 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     return nativeStyles({ dom: false }).module(spec2).sel(local);
   }
 
-  // src/geoguessr/routes.ts
-  var duelRoute = /^\/(?:[a-z]{2}\/)?((?:team-)?duels)\/([a-f0-9]{24}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\/summary)?\/?$/i;
-  function duelId(path2 = location.pathname) {
-    return path2.match(duelRoute)?.[2];
-  }
-  function profileId(path2 = location.pathname) {
-    return path2.match(/^\/(?:[a-z]{2}\/)?user\/([^/]+)\/?$/)?.[1];
-  }
-  function mapId(path2 = location.pathname) {
-    return path2.match(/^\/(?:[a-z]{2}\/)?maps\/([^/]+)/)?.[1];
-  }
-  var resultPath = (token) => `/results/${encodeURIComponent(token)}`;
-  var duelPath = (id, view) => `/duels/${encodeURIComponent(id)}/${view}`;
-  function viewedProfileId(path2 = location.pathname) {
-    const direct = profileId(path2);
-    if (direct) return direct;
-    if (!/^\/(?:[a-z]{2}\/)?me\/profile\/?$/.test(path2)) return void 0;
-    const value = document.querySelector('[name="copy-link"]')?.value;
-    if (!value) return void 0;
-    try {
-      const url = new URL(value, location.origin);
-      if (url.origin !== location.origin) return void 0;
-      return profileId(url.pathname);
-    } catch {
-      return void 0;
-    }
-  }
-
   // src/geoguessr/styles.ts
   var spec = (name, signature, near) => ({
     name,
@@ -908,14 +854,8 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
   ]);
   var headline = spec("headline", ["heading", "italic", "balanceTextWrap"]);
   var typography = spec("typography", ["boldWeight", "white60Variant"]);
-  var button = spec("button", [
-    "button",
-    "variantTertiary",
-    "sizeSmall",
-    "wrapper",
-    "label",
-    "loadingIndicator"
-  ]);
+  var button = spec("button", ["root", "variantSecondary"]);
+  var buttonSize = spec("button size", ["small", "alignStart"]);
   var carousel = spec("carousel", [
     "carouselContainer",
     "carouselWrapper",
@@ -1001,13 +941,6 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     "title",
     "description"
   ]);
-  var errorPage = spec("error page", [
-    "errorPage",
-    "heading",
-    "title",
-    "cta",
-    "illustration"
-  ]);
   var mapScores = spec("map scores", [
     "rowContainer",
     "row",
@@ -1020,165 +953,6 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     recentDuels: media("715db2907508a299c7054a05234d6832456b64fd15e5512d223d6ffe2d90fd0e"),
     rankedDuels: media("faee11a802cc9615cfe4351bd91a72afa6fe3f1cb757b4e41a87cb3b0eb1d8bb"),
     maps: media("601548a6eee2222041bb0e8dac00d949b88b740ef8cc4b06c9e890b2f58459ff", 128)
-  };
-
-  // src/geoguessr/summary.ts
-  function summaryShape(game) {
-    const options = game.options || {};
-    const rounds = game.rounds.filter(
-      (round2) => round2.startTime || round2.endTime || game.teams.some(
-        (team2) => team2.roundResults?.some((result) => result.roundNumber === round2.roundNumber)
-      )
-    );
-    return {
-      gameId: game.gameId,
-      context: game.context ?? null,
-      finishedAt: Date.parse(rounds.at(-1)?.endTime ?? "") || void 0,
-      options: {
-        competitiveGameMode: options.competitiveGameMode,
-        countAllGuesses: !!options.countAllGuesses,
-        isRated: !!options.isRated,
-        isTeamDuels: !!options.isTeamDuels,
-        mapName: options.map?.name || "Recovered duel",
-        mapSlug: options.mapSlug || options.map?.slug,
-        maxRoundTime: options.maxRoundTime ?? 0,
-        mode: options.movementOptions?.forbidRotating ? "NoMoveNoZoom" : options.movementOptions?.forbidMoving ? "NoMove" : "Moving",
-        roundWinMultiplierIncrement: options.roundWinMultiplierIncrement || 0
-      },
-      teams: game.teams.map((team2) => ({
-        id: team2.id,
-        name: team2.name,
-        players: team2.players.map((player) => ({
-          playerId: player.playerId,
-          guesses: player.guesses || []
-        })),
-        roundResults: team2.roundResults || []
-      })),
-      rounds: rounds.map((round2) => ({
-        roundNumber: round2.roundNumber,
-        isHealingRound: !!round2.isHealingRound,
-        multiplier: round2.multiplier ?? round2.damageMultiplier ?? 1,
-        lat: round2.panorama?.lat ?? round2.lat,
-        lng: round2.panorama?.lng ?? round2.lng,
-        panorama: { lat: round2.panorama?.lat ?? round2.lat, lng: round2.panorama?.lng ?? round2.lng }
-      }))
-    };
-  }
-  function summaryProps(game, userId, current = {}) {
-    return { ...current, statusCode: 200, game: summaryShape(game), userId };
-  }
-
-  // src/features/summary-recovery.ts
-  var summaryRoute = /\/(?:team-)?duels\/\$token\/summary\/?$/;
-  var errorSelector = () => nativeSelector(errorPage, "errorPage");
-  function summaryMatch(router) {
-    return router?.state?.matches?.find((match) => summaryRoute.test(match.routeId ?? ""));
-  }
-  var summaryRecovery = {
-    id: "summary-recovery",
-    name: "Recover old duel summaries",
-    description: "Fix old duel summaries that show \u201CGame not found\u201D.",
-    enable({ page: page2, api: api2, events: events2, network: network2 }, scope) {
-      let previousId, attempted = false, busy = false, visit = 0;
-      function syncVisit() {
-        const id = duelId();
-        if (id !== previousId) {
-          previousId = id;
-          attempted = false;
-          visit++;
-        }
-        return id;
-      }
-      const valid = (id, version) => scope.active && visit === version && duelId() === id;
-      function status(message) {
-        const errorPage2 = document.querySelector(errorSelector());
-        if (!errorPage2) return;
-        let line = errorPage2.querySelector("[data-summary-recovery]");
-        if (!line) {
-          line = document.createElement("p");
-          line.dataset.summaryRecovery = "";
-          line.className = errorPage2.querySelector("p")?.className || "";
-          line.setAttribute("role", "status");
-          line.style.marginTop = "12px";
-          errorPage2.append(line);
-        }
-        if (line.textContent !== message) line.textContent = message;
-      }
-      async function repair(game, userId, router, version) {
-        const payload = summaryProps(game, userId, summaryMatch(router)?.loaderData?.props);
-        let intercepted = false;
-        const remove = scope.own(
-          network2.intercept((url) => {
-            if (!valid(game.gameId, version) || url.origin !== location.origin || !url.pathname.startsWith("/_serverFn/"))
-              return void 0;
-            const query = decodeURIComponent(url.search);
-            if (!/duels\/\[token\]\/summary/.test(query) || !query.includes(game.gameId))
-              return void 0;
-            intercepted = true;
-            return new page2.Response(JSON.stringify(payload), {
-              status: 200,
-              headers: { "content-type": "application/json" }
-            });
-          })
-        );
-        let timer;
-        let abort;
-        try {
-          await Promise.race([
-            router.invalidate(),
-            new Promise((_, reject) => {
-              timer = setTimeout(() => reject(new Error("Native recovery timed out.")), 12e3);
-              abort = () => reject(new Error("Recovery disabled."));
-              scope.signal.addEventListener("abort", abort, { once: true });
-            })
-          ]);
-          if (!valid(game.gameId, version)) return;
-          if (!intercepted) throw new Error("Native recovery did not complete.");
-          await new Promise(
-            (resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-          );
-          if (valid(game.gameId, version) && document.querySelector(errorSelector()))
-            throw new Error("The summary is still unavailable.");
-        } finally {
-          clearTimeout(timer);
-          if (abort) scope.signal.removeEventListener("abort", abort);
-          remove();
-        }
-      }
-      async function check() {
-        const id = syncVisit(), version = visit, router = page2.__TSR_ROUTER__;
-        const shown = document.querySelector(errorSelector());
-        if (!id || busy || attempted || !router || !shown) return;
-        if (!hydrated(shown)) {
-          setTimeout(() => scope.active && events2.schedule(), 150);
-          return;
-        }
-        try {
-          const props = summaryMatch(router)?.loaderData?.props;
-          const broken = props?.statusCode === 404 || /Game not found|couldn.t be found/i.test(document.body?.textContent || "");
-          if (!broken) return;
-          attempted = true;
-          busy = true;
-          status("Trying to display this summary\u2026");
-          const [game, userId] = await Promise.all([api2.finishedDuel(id), api2.currentUserId()]);
-          if (valid(id, version)) await repair(game, userId, router, version);
-        } catch (error) {
-          if (valid(id, version)) {
-            console.error("[BetterGEO summary recovery]", error);
-            status(
-              "Could not display this summary: " + (error instanceof Error ? error.message : String(error))
-            );
-          }
-        } finally {
-          busy = false;
-          if (scope.active && visit !== version) events2.schedule();
-        }
-      }
-      scope.own(events2.subscribe(check));
-      scope.own(
-        () => document.querySelectorAll("[data-summary-recovery]").forEach((el) => el.remove())
-      );
-    }
   };
 
   // src/features/game-results.ts
@@ -2035,12 +1809,14 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     return widget2;
   }
   function nativeButton(text, styles) {
-    const b = styles.module(button);
-    const button2 = node("button", b.cls("button", "variantTertiary", "sizeSmall"), "button");
+    const b = styles.module(button), size = styles.module(buttonSize);
+    const button2 = node(
+      "button",
+      `${b.cls("root", "variantSecondary")} ${size.cls("small", "alignStart")}`.trim(),
+      "button"
+    );
     button2.type = "button";
-    const wrapper = element("div", b.cls("wrapper"));
-    wrapper.append(element("span", b.cls("label"), text));
-    button2.append(wrapper);
+    button2.append(element("span", "", text));
     return button2;
   }
   function carousel2(entries, userId, styles) {
@@ -2138,7 +1914,7 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
   function gameCard(entry, userId, styles = nativeStyles(), showDate = true) {
     const c = styles.module(historyItem), duel = entry.duel;
     const ratings = new Map(
-      duel.teams?.flatMap((team2) => team2.players.map((player) => [player.playerId, player]))
+      duel.teams?.flatMap((team) => team.players.map((player) => [player.playerId, player]))
     );
     const players = [...entry.players].sort((a, b) => Number(b.id === userId) - Number(a.id === userId)).map((player) => ({
       ...player,
@@ -2846,15 +2622,7 @@ footer { padding: 16px 24px 20px; color: #787884; font-size: 11px; }
     }
   );
   var manager = new FeatureManager(
-    [
-      summaryRecovery,
-      gameResults,
-      matchHistory,
-      profileStatus,
-      countryPerformance,
-      randomMap,
-      tournamentsLink
-    ],
+    [gameResults, matchHistory, profileStatus, countryPerformance, randomMap, tournamentsLink],
     { page, network, events, api }
   );
   manager.start();

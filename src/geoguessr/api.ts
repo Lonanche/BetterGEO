@@ -1,13 +1,7 @@
-import { historyResponse, finishedDuelResponse } from './responses';
+import { historyResponse } from './responses';
 import { countryCodes } from './countries';
 import { ScoreIndex } from './scores';
-import type {
-  Duel,
-  GameHistory,
-  PageWindow,
-  UserModerationStatus,
-  RankedCountryStats,
-} from './types';
+import type { GameHistory, PageWindow, UserModerationStatus, RankedCountryStats } from './types';
 /** Deduplicate concurrent calls and briefly cache successful reads. Errors are never cached. */
 export class RequestCache {
   private entries = new Map<string, { promise: Promise<unknown>; expires: number }>();
@@ -62,19 +56,6 @@ export class GeoGuessrApi {
       throw new Error('Unexpected random map URL.');
     return url.href;
   }
-  /** The signed-in account's user ID. */
-  currentUserId(): Promise<string> {
-    return this.cache.get('current-user', async () => {
-      const data = await this.json('/api/v3/profiles/', 'Account API');
-      const user =
-        data && typeof data === 'object' && 'user' in data
-          ? (data.user as Record<string, unknown> | null)
-          : undefined;
-      const id = user?.id ?? user?.userId;
-      if (typeof id !== 'string' || !id) throw new Error('Sign in to recover this summary.');
-      return id;
-    });
-  }
   userStatus(userId: string): Promise<UserModerationStatus> {
     return this.cache.get(`user-status:${userId}`, async () => {
       const data = await this.json(`/api/v3/users/${encodeURIComponent(userId)}`, 'Profile API');
@@ -117,29 +98,5 @@ export class GeoGuessrApi {
       );
       return historyResponse(data);
     });
-  }
-  finishedDuel(id: string): Promise<Duel> {
-    return this.cache.get(
-      `duel:${id}`,
-      () =>
-        new Promise<Duel>((resolve, reject) => {
-          GM_xmlhttpRequest({
-            method: 'GET',
-            url: `https://game-server.geoguessr.com/api/duels/${encodeURIComponent(id)}`,
-            timeout: 20_000,
-            onload(response) {
-              try {
-                if (response.status !== 200) throw new Error(`Duel API: HTTP ${response.status}`);
-                resolve(finishedDuelResponse(JSON.parse(response.responseText), id));
-              } catch (error) {
-                reject(error);
-              }
-            },
-            onerror: () => reject(new Error('Duel API request failed.')),
-            ontimeout: () => reject(new Error('Duel API request timed out.')),
-            onabort: () => reject(new Error('Duel API request aborted.')),
-          });
-        }),
-    );
   }
 }
